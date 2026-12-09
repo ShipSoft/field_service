@@ -32,7 +32,8 @@ The library has four parts:
 
 ## Documentation
 
-An [automatic class reference](https://shipsoft.github.io/field_service/) is built using Doxygen from comments in the C++ code.
+- User documentation is on the [Field Service page](https://shipsoft.github.io/Documentation/field_service/) of the SHiP software documentation.
+- An [automatic class reference](https://shipsoft.github.io/field_service/) is built using Doxygen from comments in the C++ code.
 
 ## Layout
 
