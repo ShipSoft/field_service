@@ -7,10 +7,15 @@
 
 export SHIPFIELD_ROOT="${SHIPFIELD_ROOT:-$CONDA_PREFIX}"
 
-# Build tree to take the libraries from. The coverage environment sets it to
-# build-coverage/ (activate-coverage.sh) so the instrumented build does not
-# replace the normal one.
-export FIELD_SERVICE_BUILD_DIR="${FIELD_SERVICE_BUILD_DIR:-build}"
+# Build tree to take the libraries from: the instrumented build-coverage/ in
+# the coverage environment, build/ in all others. Set from the environment
+# name, not inherited, so a `pixi run` from inside a coverage shell does not
+# pick up build-coverage/.
+if [ "${PIXI_ENVIRONMENT_NAME:-}" = coverage ]; then
+    export FIELD_SERVICE_BUILD_DIR=build-coverage
+else
+    export FIELD_SERVICE_BUILD_DIR=build
+fi
 
 # Allow running the freshly-built shared library before `pixi run install`.
 export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/$FIELD_SERVICE_BUILD_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
