@@ -137,7 +137,7 @@ A map describes the field in its own local frame. The format does not say
 where the map sits in the detector, how it is scaled, which volumes it
 applies to, or what happens outside the grid. Those depend on the geometry
 and the job, and one map may be used in several places. They belong in the
-consumer's configuration: `FieldMapSource::MagnetConfig` takes a volume
+consumer's configuration: `FieldMapMagnet` takes a volume
 pattern and a translation, for example.
 
 The reference evaluator (`makeFieldEvaluator`) interpolates trilinearly and

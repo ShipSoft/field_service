@@ -13,21 +13,92 @@
 #include <limits>
 #include <memory>
 #include <mp-units/math.h>
+#include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 namespace SHiP {
 
+namespace {
+
+/// Canonical path of `candidate`, or nothing if there is no such file. The
+/// error says why the file could not be examined.
+std::expected<std::optional<std::filesystem::path>, std::string> canonicalIfExists(
+    std::filesystem::path const& candidate) {
+    std::error_code ec;
+    if (std::filesystem::exists(candidate, ec)) {
+        if (auto canonical = std::filesystem::canonical(candidate, ec); !ec) {
+            return canonical;
+        }
+    }
+    if (ec) {
+        return std::unexpected{"cannot examine '" + candidate.string() + "': " + ec.message()};
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+std::expected<std::filesystem::path, std::string> findFieldMapFile(
+    std::filesystem::path const& path, std::span<std::filesystem::path const> directories) {
+    auto const as_given = canonicalIfExists(path);
+    if (!as_given) {
+        return std::unexpected{as_given.error()};
+    }
+    if (*as_given) {
+        return **as_given;
+    }
+
+    auto message = "cannot locate field map '" + path.string() + "'";
+    if (path.is_absolute()) {
+        return std::unexpected{std::move(message)};
+    }
+
+    auto const bare = path.filename();
+    for (auto const& directory : directories) {
+        auto const found = canonicalIfExists(directory / bare);
+        if (!found) {
+            return std::unexpected{found.error()};
+        }
+        if (*found) {
+            return **found;
+        }
+    }
+
+    if (directories.empty()) {
+        message += "; no directories were given to search for '" + bare.string() + "'";
+    } else {
+        message += "; looked for '" + bare.string() + "' in";
+        for (auto const& directory : directories) {
+            message += " '" + directory.string() + "'";
+        }
+    }
+    return std::unexpected{std::move(message)};
+}
+
+std::vector<std::filesystem::path> fieldMapDirectoriesFromEnvironment() {
+    // amaru-boundary: installed maps are found through the activation
+    // script's SHIPFIELD_ROOT. Nothing else in the library reads it.
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, where a job is configured
+    if (auto const* root = std::getenv("SHIPFIELD_ROOT")) {
+        return {std::filesystem::path(root) / "share" / "field"};
+    }
+    return {};
+}
+
+// Unlike findFieldMapFile, this also looks up the filename of an absolute path.
 std::string resolveFieldMapPath(std::string const& path) {
     if (std::filesystem::exists(path)) {
         return std::filesystem::canonical(path).string();
     }
     auto const bare = std::filesystem::path(path).filename();
-    if (auto const* root = std::getenv("SHIPFIELD_ROOT")) {
-        auto const resolved = std::filesystem::path(root) / "share" / "field" / bare;
+    for (auto const& directory : fieldMapDirectoriesFromEnvironment()) {
+        auto const resolved = directory / bare;
         if (std::filesystem::exists(resolved)) {
             return std::filesystem::canonical(resolved).string();
         }
