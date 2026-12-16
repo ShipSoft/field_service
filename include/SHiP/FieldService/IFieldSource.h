@@ -26,8 +26,8 @@ class IFieldEvaluator {
     virtual ~IFieldEvaluator() = default;
 
     /// Return {Bx, By, Bz} in Tesla at position (x, y, z) in the evaluator's
-    /// frame. Evaluators from `makeFieldEvaluator` and `loadFieldMap` use the
-    /// map's local frame; the regions of `FieldMapSource` apply the magnet's
+    /// frame. Evaluators from `makeFieldEvaluator` use the
+    /// map's local frame; the regions from `loadFieldRegions` apply the magnet's
     /// translation and take global positions.
     /// Behaviour outside the mapped region is implementation-defined; map
     /// evaluators clamp to the boundary value and return NaN for a NaN

@@ -15,8 +15,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <mdspan/mdspan.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -139,9 +141,33 @@ struct FieldBox {
 [[nodiscard]] std::shared_ptr<IFieldEvaluator> zeroOutside(std::shared_ptr<IFieldEvaluator> inner,
                                                            FieldBox const& box);
 
+/// Locate a field-map file or placement manifest.
+///
+/// A `path` that exists is used as it is. A relative path that does not is
+/// looked up by its bare filename in each of `directories`, in order, and the
+/// first match is used. An absolute path names one file, so it is never looked
+/// up elsewhere. The result is a canonical path.
+///
+/// The error names the path and the directories that were searched. A
+/// candidate that cannot be examined, for lack of permission for example, is
+/// an error too: the search does not move on to a different file.
+///
+/// The function reads no environment variable: the caller decides where to
+/// look, for example with `fieldMapDirectoriesFromEnvironment()`.
+[[nodiscard]] std::expected<std::filesystem::path, std::string> findFieldMapFile(
+    std::filesystem::path const& path, std::span<std::filesystem::path const> directories);
+
+/// The directory installed field maps are looked up in by default:
+/// `$SHIPFIELD_ROOT/share/field`, or nothing if `SHIPFIELD_ROOT` is not set.
+///
+/// This is the only function of the library that reads the environment. Call
+/// it once where a job is configured and pass the result on.
+[[nodiscard]] std::vector<std::filesystem::path> fieldMapDirectoriesFromEnvironment();
+
 /// Canonical path of a map file. A path that does not exist as given is
 /// looked up by its bare filename in `$SHIPFIELD_ROOT/share/field/`; throws
 /// `std::runtime_error` if neither exists.
-[[nodiscard]] std::string resolveFieldMapPath(std::string const& path);
+[[deprecated("use findFieldMapFile with explicit directories")]] [[nodiscard]] std::string
+resolveFieldMapPath(std::string const& path);
 
 }  // namespace SHiP
