@@ -9,8 +9,8 @@ SPDX-License-Identifier: LGPL-3.0-or-later
 The [field-map format](field_map_format.md) stores each map in its own frame
 and leaves placement to the consumer. A placement manifest records, in one
 JSON file, which map belongs to which magnet and where the map sits in the
-geometry. `SHiP::readFieldMapPlacements` (MapIO component) reads it and returns
-the magnet list `SHiP::FieldMapSource` takes.
+geometry. `SHiP::readPlacements` (MapIO component) reads it and returns
+the magnet list `SHiP::loadFieldRegions` takes.
 
 The `ship-field-maps` package
 ([ShipSoft/field_maps](https://github.com/ShipSoft/field_maps)) installs the
@@ -52,8 +52,9 @@ manifest for the SHiP maps as `share/field/placements.json`.
 
 ## Reading
 
-- `readFieldMapPlacements` resolves the manifest path like a map file: a bare
-  `placements.json` is looked up under `$SHIPFIELD_ROOT/share/field/`.
+- `readPlacements` reads the file it is given. To find an installed
+  manifest by its bare name, locate it first with `findFieldMapFile`, which
+  searches the directories it is passed.
 - Map files are taken from the manifest's directory, so a manifest and its
   maps can be moved together.
 - Readers ignore keys they don't know. Producers may add fields such as map

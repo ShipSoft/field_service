@@ -9,11 +9,13 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace SHiP {
@@ -113,10 +115,9 @@ FieldMapSource::MagnetConfig readMagnet(json const& m, json const& maps,
     return magnet;
 }
 
-}  // namespace
-
-FieldMapPlacements readFieldMapPlacements(std::string const& path) {
-    auto const resolved = resolveFieldMapPath(path);
+/// Read the manifest in the file `resolved`. Throws `std::runtime_error`
+/// through fail() on any problem.
+FieldMapPlacements parsePlacements(std::string const& resolved) {
     auto const doc = parseManifest(resolved);
 
     FieldMapPlacements out;
@@ -141,6 +142,32 @@ FieldMapPlacements readFieldMapPlacements(std::string const& path) {
         out.magnets.push_back(std::move(magnet));
     }
     return out;
+}
+
+}  // namespace
+
+std::expected<FieldMapPlacements, std::string> readPlacements(
+    std::filesystem::path const& manifest) {
+    // Map files are recorded relative to the manifest's real location.
+    std::error_code ec;
+    auto const canonical = std::filesystem::canonical(manifest, ec);
+    if (ec) {
+        return std::unexpected{manifest.string() + ": cannot open"};
+    }
+    try {
+        return parsePlacements(canonical.string());
+    } catch (std::runtime_error const& e) {
+        return std::unexpected{std::string{e.what()}};
+    }
+}
+
+FieldMapPlacements readFieldMapPlacements(std::string const& path) {
+    auto const found = findFieldMapFile(path, fieldMapDirectoriesFromEnvironment());
+    if (!found) {
+        throw std::runtime_error("Cannot locate field map '" + path +
+                                 "'; set SHIPFIELD_ROOT or provide an absolute path");
+    }
+    return parsePlacements(found->string());
 }
 
 }  // namespace SHiP
