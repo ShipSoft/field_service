@@ -7,32 +7,71 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <limits>
 #include <memory>
 #include <mp-units/math.h>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 namespace SHiP {
 
-std::string resolveFieldMapPath(std::string const& path) {
-    if (std::filesystem::exists(path)) {
-        return std::filesystem::canonical(path).string();
-    }
-    auto const bare = std::filesystem::path(path).filename();
-    if (auto const* root = std::getenv("SHIPFIELD_ROOT")) {
-        auto const resolved = std::filesystem::path(root) / "share" / "field" / bare;
-        if (std::filesystem::exists(resolved)) {
-            return std::filesystem::canonical(resolved).string();
+std::expected<std::filesystem::path, std::string> findFieldMapFile(
+    std::filesystem::path const& path, std::span<std::filesystem::path const> directories) {
+    // The error_code overloads report a path that cannot be examined as "not
+    // there" instead of throwing.
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec)) {
+        if (auto canonical = std::filesystem::canonical(path, ec); !ec) {
+            return canonical;
         }
     }
-    throw std::runtime_error("Cannot locate field map '" + path +
-                             "'; set SHIPFIELD_ROOT or provide an absolute path");
+    auto const bare = path.filename();
+    for (auto const& directory : directories) {
+        auto const candidate = directory / bare;
+        if (std::filesystem::exists(candidate, ec)) {
+            if (auto canonical = std::filesystem::canonical(candidate, ec); !ec) {
+                return canonical;
+            }
+        }
+    }
+
+    auto message = "cannot locate field map '" + path.string() + "'";
+    if (directories.empty()) {
+        message += "; no directories were given to search for '" + bare.string() + "'";
+    } else {
+        message += "; looked for '" + bare.string() + "' in";
+        for (auto const& directory : directories) {
+            message += " '" + directory.string() + "'";
+        }
+    }
+    return std::unexpected{std::move(message)};
+}
+
+std::vector<std::filesystem::path> fieldMapDirectoriesFromEnvironment() {
+    // amaru-boundary: installed maps are found through the activation
+    // script's SHIPFIELD_ROOT. Nothing else in the library reads it.
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, where a job is configured
+    if (auto const* root = std::getenv("SHIPFIELD_ROOT")) {
+        return {std::filesystem::path(root) / "share" / "field"};
+    }
+    return {};
+}
+
+std::string resolveFieldMapPath(std::string const& path) {
+    auto const found = findFieldMapFile(path, fieldMapDirectoriesFromEnvironment());
+    if (!found) {
+        throw std::runtime_error("Cannot locate field map '" + path +
+                                 "'; set SHIPFIELD_ROOT or provide an absolute path");
+    }
+    return found->string();
 }
 
 std::size_t FieldMapGrid::size() const {

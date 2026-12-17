@@ -15,12 +15,16 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
+#include <expected>
+#include <filesystem>
 #include <format>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <ranges>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -243,7 +247,11 @@ void writeFieldMaps(std::string const& path, std::span<FieldMap const> maps,
 }
 
 std::shared_ptr<IFieldEvaluator> loadFieldMap(std::string const& file, std::string const& map) {
-    auto const resolved = resolveFieldMapPath(file);
+    auto const found = findFieldMapFile(file, fieldMapDirectoriesFromEnvironment());
+    if (!found) {
+        throw std::runtime_error(found.error());
+    }
+    auto const resolved = found->string();
 
     // Magnets may share a map; hand out one evaluator per (file, map) so the
     // (potentially large) grid is held in memory only once.
@@ -262,14 +270,44 @@ std::shared_ptr<IFieldEvaluator> loadFieldMap(std::string const& file, std::stri
     return eval;
 }
 
-FieldMapSource::FieldMapSource(std::vector<MagnetConfig> magnets)
-    : regions_{magnets | std::views::as_rvalue | std::views::transform([](MagnetConfig m) {
-                   return FieldRegion{
-                       .name = std::move(m.name),
-                       .volume_pattern = std::move(m.volume_pattern),
-                       .field = translated(loadFieldMap(m.file, m.map), m.translation),
-                   };
-               }) |
-               std::ranges::to<std::vector>()} {}
+std::expected<std::vector<FieldRegion>, std::string> loadFieldRegions(
+    std::span<FieldMapMagnet const> magnets, std::span<std::filesystem::path const> directories) {
+    // One evaluator per (file, map) of this call, shared by the magnets that
+    // name it.
+    std::map<std::pair<std::filesystem::path, std::string>, std::shared_ptr<IFieldEvaluator>>
+        loaded;
+    std::vector<FieldRegion> regions;
+    regions.reserve(magnets.size());
+
+    for (auto const& magnet : magnets) {
+        auto const file = findFieldMapFile(magnet.file, directories);
+        if (!file) {
+            return std::unexpected{"magnet '" + magnet.name + "': " + file.error()};
+        }
+        // The readers and the evaluator factories report bad input by throwing.
+        try {
+            auto& evaluator = loaded[{*file, magnet.map}];
+            if (!evaluator) {
+                evaluator = makeFieldEvaluator(readFieldMap(file->string(), magnet.map));
+            }
+            regions.push_back({.name = magnet.name,
+                               .volume_pattern = magnet.volume_pattern,
+                               .field = translated(evaluator, magnet.translation)});
+        } catch (std::exception const& e) {
+            return std::unexpected{"magnet '" + magnet.name + "': " + e.what()};
+        }
+    }
+    return regions;
+}
+
+FieldMapSource::FieldMapSource(std::vector<FieldRegion> regions) : regions_{std::move(regions)} {}
+
+FieldMapSource::FieldMapSource(std::vector<MagnetConfig> magnets) {
+    auto regions = loadFieldRegions(magnets, fieldMapDirectoriesFromEnvironment());
+    if (!regions) {
+        throw std::runtime_error(regions.error());
+    }
+    regions_ = std::move(*regions);
+}
 
 }  // namespace SHiP

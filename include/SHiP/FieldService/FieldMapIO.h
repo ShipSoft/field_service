@@ -13,6 +13,8 @@
 
 #include <array>
 #include <cstdint>
+#include <expected>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
@@ -50,25 +52,45 @@ void writeFieldMaps(std::string const& path, std::span<FieldMap const> maps,
                     FieldMapWriteOptions const& options = {});
 
 /// Evaluator for map `map` in `file`. Bare filenames are resolved as in
-/// `resolveFieldMapPath`. Evaluators are cached by (file, map), so magnets
-/// sharing a map hold its values in memory only once.
-[[nodiscard]] std::shared_ptr<IFieldEvaluator> loadFieldMap(std::string const& file,
-                                                            std::string const& map);
+/// `resolveFieldMapPath`. Evaluators are cached by (file, map) for the whole
+/// process, so magnets sharing a map hold its values in memory only once.
+[[deprecated("use loadFieldRegions, which shares maps without a process-wide cache")]] [[nodiscard]]
+std::shared_ptr<IFieldEvaluator> loadFieldMap(std::string const& file, std::string const& map);
 
-/// `IFieldSource` with one evaluator per magnet, read from field-map files.
+/// Where one magnet's field comes from and where it sits.
+struct FieldMapMagnet {
+    std::string name;
+    std::string volume_pattern;
+    std::string file;
+    std::string map;
+    /// Global position of the map's local origin. Maps are stored in
+    /// their own frame; the global field at p is the map's field at
+    /// p - translation.
+    Vec3<Length> translation{};
+};
+
+/// Read the maps of `magnets` and build one field region per magnet, in the
+/// same order.
+///
+/// Each magnet's `file` is located with `findFieldMapFile(file, directories)`.
+/// Magnets that name the same map of the same file share one evaluator, so
+/// its values are held in memory once. Nothing is kept between calls.
+///
+/// The error names the magnet whose map could not be located or read.
+[[nodiscard]] std::expected<std::vector<FieldRegion>, std::string> loadFieldRegions(
+    std::span<FieldMapMagnet const> magnets, std::span<std::filesystem::path const> directories);
+
+/// `IFieldSource` with one evaluator per magnet.
 class FieldMapSource final : public IFieldSource {
    public:
-    struct MagnetConfig {
-        std::string name;
-        std::string volume_pattern;
-        std::string file;
-        std::string map;
-        /// Global position of the map's local origin. Maps are stored in
-        /// their own frame; the global field at p is the map's field at
-        /// p - translation.
-        Vec3<Length> translation{};
-    };
+    using MagnetConfig = SHiP::FieldMapMagnet;
 
+    /// A source of the given regions, for example from `loadFieldRegions`.
+    explicit FieldMapSource(std::vector<FieldRegion> regions);
+
+    /// Reads the magnets' maps, locating bare filenames under
+    /// `$SHIPFIELD_ROOT/share/field/`. Throws `std::runtime_error` on failure.
+    [[deprecated("build the regions with loadFieldRegions and pass them in")]]
     explicit FieldMapSource(std::vector<MagnetConfig> magnets);
 
     [[nodiscard]] std::vector<FieldRegion> const& regions() const override { return regions_; }
@@ -87,14 +109,25 @@ struct FieldMapPlacements {
     std::string geometry_version;
     /// One entry per magnet, in manifest order. `file` is absolute: map files
     /// are looked up next to the manifest.
-    std::vector<FieldMapSource::MagnetConfig> magnets;
+    std::vector<FieldMapMagnet> magnets;
 };
+
+/// Read the placement manifest in the file `manifest`. The path is used as
+/// given; locate an installed manifest with `findFieldMapFile` first.
+///
+/// The error says what is wrong if the file cannot be opened, is not valid
+/// JSON, has an unknown `format_version`, or a magnet entry is malformed or
+/// refers to a map the manifest does not list.
+[[nodiscard]] std::expected<FieldMapPlacements, std::string> readPlacements(
+    std::filesystem::path const& manifest);
 
 /// Read the placement manifest at `path`, resolved as in
 /// `resolveFieldMapPath` (so a bare "placements.json" finds the one under
 /// $SHIPFIELD_ROOT/share/field/). Throws `std::runtime_error` if the file is
 /// not valid JSON, has an unknown `format_version`, or a magnet entry is
 /// malformed or refers to a map the manifest does not list.
-[[nodiscard]] FieldMapPlacements readFieldMapPlacements(std::string const& path);
+[[deprecated("locate the manifest with findFieldMapFile and read it with readPlacements")]]
+[[nodiscard]] FieldMapPlacements
+readFieldMapPlacements(std::string const& path);
 
 }  // namespace SHiP

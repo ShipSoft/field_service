@@ -47,8 +47,8 @@ The library has four parts:
   provenance), `makeFieldEvaluator`, and the `translated` and `zeroOutside`
   wrappers that place a map and set its field outside the grid. Core, no ROOT.
 - `include/SHiP/FieldService/FieldMapIO.h`: read and write map files, and
-  `FieldMapSource`, which loads one map per magnet, and
-  `readFieldMapPlacements`, which reads the magnet list from a placement
+  `loadFieldRegions`, which loads the map of each magnet, and
+  `readPlacements`, which reads the magnet list from a placement
   manifest. MapIO component.
 - `include/SHiP/FieldService/G4MagFieldAdapter.h`: Geant4 adapter, built when
   `BUILD_G4_ADAPTER=ON`.
@@ -83,17 +83,32 @@ Available tasks: `configure`, `build`, `install`, `test`, `clean`.
 the pixi environment prefix so downstream consumers can `find_package`
 `SHiPFieldService`.
 
-Map files are resolved relative to `$SHIPFIELD_ROOT/share/field/` when a bare
-filename is passed; the pixi activation script sets `SHIPFIELD_ROOT` to the
-pixi environment prefix by default.
+The library looks for a map file where it is told to. `findFieldMapFile`
+returns a path that exists as it is, and otherwise looks up its bare filename
+in the directories it is given. `fieldMapDirectoriesFromEnvironment` returns
+the directory installed maps live in, `$SHIPFIELD_ROOT/share/field`, and is
+the only function that reads the environment. The pixi activation script sets
+`SHIPFIELD_ROOT` to the pixi environment prefix by default.
 
 The SHiP muon shield and spectrometer maps, converted from FairShip, come in
 the `ship-field-maps` package from
 [ShipSoft/field_maps](https://github.com/ShipSoft/field_maps). It installs
 them under `share/field/`, together with `placements.json` and
 `field_maps.libsonnet`. Those two files give each map's position in the
-geometry, which this format deliberately leaves out. Pass a bare
-`placements.json` to `readFieldMapPlacements` to load them.
+geometry, which this format deliberately leaves out. To load them:
+
+```cpp
+auto const directories = SHiP::fieldMapDirectoriesFromEnvironment();
+auto const manifest = SHiP::findFieldMapFile("placements.json", directories);
+auto const placements = manifest.and_then(SHiP::readPlacements);
+auto regions = placements.and_then([&](auto const& p) {
+    return SHiP::loadFieldRegions(p.magnets, directories);
+});
+// Each step returns std::expected; regions.error() says what went wrong.
+```
+
+Magnets that use the same map of the same file share one evaluator within a
+`loadFieldRegions` call. Nothing is cached between calls.
 
 ## Build directly with CMake
 
@@ -154,7 +169,8 @@ Reconstruction has no volumes to attach regions to, so it places a single map
 itself and hands ACTS one global field:
 
 ```cpp
-auto const map = SHiP::readFieldMap(SHiP::resolveFieldMapPath(file), name);
+auto const path = SHiP::findFieldMapFile(file, SHiP::fieldMapDirectoriesFromEnvironment());
+auto const map = SHiP::readFieldMap(path.value().string(), name);
 auto field = std::make_shared<SHiP::ActsFieldAdapter>(SHiP::translated(
     SHiP::zeroOutside(SHiP::makeFieldEvaluator(map), SHiP::extent(map)), translation));
 ```

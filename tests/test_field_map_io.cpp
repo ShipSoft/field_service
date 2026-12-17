@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //
 // MapIO tests: write/read round trips, rejection of files this reader must
-// not interpret, and FieldMapSource.
+// not interpret, and loading the field regions of a set of magnets.
 
 #include "SHiP/FieldService/FieldMapIO.h"
 #include "reference_maps.h"
@@ -171,27 +171,35 @@ TEST_CASE("FieldMapIO.ReaderRejectsWhatItCannotInterpret", "[field_map_io]") {
                     std::runtime_error);
 }
 
-TEST_CASE("FieldMapIO.SourceSharesMapsAndTranslates", "[field_map_io]") {
+TEST_CASE("FieldMapIO.RegionsShareMapsAndTranslate", "[field_map_io]") {
     TempFile tmp("source");
     auto const maps = SHiP::test::referenceMaps();
     SHiP::writeFieldMaps(tmp.path.string(), maps);
 
     auto const magnet = [&tmp](char const* name, char const* volume) {
-        return SHiP::FieldMapSource::MagnetConfig{.name = name,
-                                                  .volume_pattern = volume,
-                                                  .file = tmp.path.string(),
-                                                  .map = "dipole_quadrant"};
+        return SHiP::FieldMapMagnet{.name = name,
+                                    .volume_pattern = volume,
+                                    .file = tmp.path.string(),
+                                    .map = "dipole_quadrant"};
     };
     auto shifted = magnet("MagC", "Shifted");
     shifted.translation = SHiP::test::mm3(0.0, 0.0, 5000.0);
-    SHiP::FieldMapSource const src(
-        {magnet("MagA", "MuonShield"), magnet("MagB", "Spectrometer"), shifted});
-    auto const& regs = src.regions();
+    std::vector<SHiP::FieldMapMagnet> const magnets{magnet("MagA", "MuonShield"),
+                                                    magnet("MagB", "Spectrometer"), shifted};
+
+    auto const loaded = SHiP::loadFieldRegions(magnets, {});
+    REQUIRE(loaded);
+    auto const& regs = *loaded;
     REQUIRE(regs.size() == 3u);
     CHECK(regs[0].name == "MagA");
     CHECK(regs[1].volume_pattern == "Spectrometer");
     // Same (file, map): one evaluator, loaded once.
     CHECK(regs[0].field == regs[1].field);
+
+    // Nothing is kept between calls: a second call reads the map again.
+    auto const again = SHiP::loadFieldRegions(magnets, {});
+    REQUIRE(again);
+    CHECK((*again)[0].field != regs[0].field);
 
     using namespace mp_units::si::unit_symbols;
     using Catch::Matchers::WithinAbs;
@@ -202,4 +210,40 @@ TEST_CASE("FieldMapIO.SourceSharesMapsAndTranslates", "[field_map_io]") {
         CHECK_THAT(local[c].numerical_value_in(T), WithinAbs(expected[c], 1e-4));
         CHECK_THAT(global[c].numerical_value_in(T), WithinAbs(expected[c], 1e-4));
     }
+
+    SHiP::FieldMapSource const source{*loaded};
+    CHECK(source.regions().size() == 3u);
+}
+
+TEST_CASE("FieldMapIO.RegionsFindBareFilesInGivenDirectories", "[field_map_io]") {
+    TempFile const tmp("bare");
+    SHiP::writeFieldMaps(tmp.path.string(), SHiP::test::referenceMaps());
+
+    std::vector<SHiP::FieldMapMagnet> const magnets{{.name = "Mag",
+                                                     .volume_pattern = "V",
+                                                     .file = tmp.path.filename().string(),
+                                                     .map = "uniform"}};
+    std::vector<std::filesystem::path> const directories{tmp.path.parent_path()};
+    CHECK(SHiP::loadFieldRegions(magnets, directories));
+}
+
+TEST_CASE("FieldMapIO.RegionErrorsNameTheMagnet", "[field_map_io]") {
+    using Catch::Matchers::ContainsSubstring;
+    TempFile const tmp("errors");
+    SHiP::writeFieldMaps(tmp.path.string(), SHiP::test::referenceMaps());
+
+    std::vector<SHiP::FieldMapMagnet> magnets{
+        {.name = "Good", .volume_pattern = "V", .file = tmp.path.string(), .map = "uniform"},
+        {.name = "Lost", .volume_pattern = "V", .file = "no_such_file.root", .map = "uniform"}};
+    auto const missing_file = SHiP::loadFieldRegions(magnets, {});
+    REQUIRE_FALSE(missing_file);
+    CHECK_THAT(missing_file.error(), ContainsSubstring("magnet 'Lost'"));
+    CHECK_THAT(missing_file.error(), ContainsSubstring("no_such_file.root"));
+
+    magnets[1].file = tmp.path.string();
+    magnets[1].map = "no_such_map";
+    auto const missing_map = SHiP::loadFieldRegions(magnets, {});
+    REQUIRE_FALSE(missing_map);
+    CHECK_THAT(missing_map.error(), ContainsSubstring("magnet 'Lost'"));
+    CHECK_THAT(missing_map.error(), ContainsSubstring("no_such_map"));
 }

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //
-// Placement manifest tests: reading a manifest, resolving it and its map
+// Placement manifest tests: locating a manifest, reading it and its map
 // files, building a FieldMapSource from it, and rejecting malformed input.
 
 #include "SHiP/FieldService/FieldMapIO.h"
@@ -19,6 +19,8 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -108,36 +110,95 @@ std::string withMagnet(std::string const& magnet) {
 
 TEST_CASE("Placements.ReadsMagnetsAndGeometry", "[placements]") {
     FieldDir const fd("read");
-    auto const p = SHiP::readFieldMapPlacements(fd.write(kManifest));
+    auto const p = SHiP::readPlacements(fd.write(kManifest));
+    REQUIRE(p);
 
-    CHECK(p.geometry_package == "shipgeometry");
-    CHECK(p.geometry_version == "0.2.1");
-    REQUIRE(p.magnets.size() == 2u);
-    CHECK(p.magnets[0].name == "Shield");
-    CHECK(p.magnets[0].volume_pattern == "/SHiP/muon_shield");
-    CHECK(p.magnets[0].map == "dipole_quadrant");
-    CHECK(p.magnets[0].translation == SHiP::test::mm3(0.0, 0.0, 2040.0));
+    CHECK(p->geometry_package == "shipgeometry");
+    CHECK(p->geometry_version == "0.2.1");
+    REQUIRE(p->magnets.size() == 2u);
+    CHECK(p->magnets[0].name == "Shield");
+    CHECK(p->magnets[0].volume_pattern == "/SHiP/muon_shield");
+    CHECK(p->magnets[0].map == "dipole_quadrant");
+    CHECK(p->magnets[0].translation == SHiP::test::mm3(0.0, 0.0, 2040.0));
     // Map files are taken from the manifest's directory.
     auto const expected_file = std::filesystem::canonical(fd.dir / "reference.root");
-    CHECK(std::filesystem::path(p.magnets[0].file) == expected_file);
+    CHECK(std::filesystem::path(p->magnets[0].file) == expected_file);
     // Omitted translation means the origins coincide.
-    CHECK(p.magnets[1].translation == SHiP::test::mm3(0.0, 0.0, 0.0));
+    CHECK(p->magnets[1].translation == SHiP::test::mm3(0.0, 0.0, 0.0));
 }
 
-TEST_CASE("Placements.ResolvesBareNameUnderShipfieldRoot", "[placements]") {
+TEST_CASE("Placements.FindsBareNameInGivenDirectories", "[placements]") {
     FieldDir const fd("bare");
     (void)fd.write(kManifest);
-    // Run from elsewhere, so the bare name can only be found via the env var.
-    ProcessStateGuard const guard(fd.root, fd.root);
-    auto const p = SHiP::readFieldMapPlacements("placements.json");
+    FieldDir const other("bare_other");
+    (void)other.write(kManifest, "other.json");
 
-    REQUIRE(p.magnets.size() == 2u);
-    CHECK(std::filesystem::exists(p.magnets[0].file));
+    std::vector<std::filesystem::path> const directories{fd.dir, other.dir};
+    auto const first = SHiP::findFieldMapFile("placements.json", directories);
+    REQUIRE(first);
+    CHECK(*first == std::filesystem::canonical(fd.dir / "placements.json"));
+    // Only the filename is looked up, and later directories are searched too.
+    auto const second = SHiP::findFieldMapFile("some/where/other.json", directories);
+    REQUIRE(second);
+    CHECK(*second == std::filesystem::canonical(other.dir / "other.json"));
+    // reference.root is in both: the first directory wins.
+    auto const shared = SHiP::findFieldMapFile("reference.root", directories);
+    REQUIRE(shared);
+    CHECK(*shared == std::filesystem::canonical(fd.dir / "reference.root"));
+
+    auto const p = SHiP::readPlacements(*first);
+    REQUIRE(p);
+    REQUIRE(p->magnets.size() == 2u);
+    CHECK(std::filesystem::exists(p->magnets[0].file));
+}
+
+TEST_CASE("Placements.AnExistingPathNeedsNoDirectories", "[placements]") {
+    FieldDir const fd("existing");
+    auto const manifest = fd.write(kManifest);
+    auto const found = SHiP::findFieldMapFile(manifest, {});
+    REQUIRE(found);
+    CHECK(*found == std::filesystem::canonical(manifest));
+}
+
+TEST_CASE("Placements.AMissingFileNamesWhereItLooked", "[placements]") {
+    using Catch::Matchers::ContainsSubstring;
+    FieldDir const fd("missing");
+
+    std::vector<std::filesystem::path> const directories{fd.dir};
+    auto const searched = SHiP::findFieldMapFile("no_such_map.root", directories);
+    REQUIRE_FALSE(searched);
+    CHECK_THAT(searched.error(), ContainsSubstring("no_such_map.root"));
+    CHECK_THAT(searched.error(), ContainsSubstring(fd.dir.string()));
+
+    auto const nowhere = SHiP::findFieldMapFile("no_such_map.root", {});
+    REQUIRE_FALSE(nowhere);
+    CHECK_THAT(nowhere.error(), ContainsSubstring("no directories"));
+}
+
+TEST_CASE("Placements.EnvironmentGivesTheInstalledMapDirectory", "[placements]") {
+    FieldDir const fd("env");
+    // Run from elsewhere, so the directory can only come from the env var.
+    ProcessStateGuard const guard(fd.root, fd.root);
+    auto const directories = SHiP::fieldMapDirectoriesFromEnvironment();
+    REQUIRE(directories.size() == 1u);
+    CHECK(directories[0] == fd.dir);
+
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): the test is single-threaded
+    ::unsetenv("SHIPFIELD_ROOT");
+    CHECK(SHiP::fieldMapDirectoriesFromEnvironment().empty());
 }
 
 TEST_CASE("Placements.FeedFieldMapSource", "[placements]") {
     FieldDir const fd("source");
-    SHiP::FieldMapSource const src{SHiP::readFieldMapPlacements(fd.write(kManifest)).magnets};
+    (void)fd.write(kManifest);
+    // The chain a consumer runs: locate the manifest, read it, load its maps.
+    std::vector<std::filesystem::path> const directories{fd.dir};
+    auto const manifest = SHiP::findFieldMapFile("placements.json", directories);
+    auto const placements = manifest.and_then(SHiP::readPlacements);
+    auto regions = placements.and_then(
+        [&](auto const& p) { return SHiP::loadFieldRegions(p.magnets, directories); });
+    REQUIRE(regions);
+    SHiP::FieldMapSource const src{std::move(*regions)};
     auto const& regs = src.regions();
     REQUIRE(regs.size() == 2u);
     CHECK(regs[0].name == "Shield");
@@ -155,7 +216,9 @@ TEST_CASE("Placements.RejectsMalformedManifests", "[placements]") {
     FieldDir const fd("reject");
     using Catch::Matchers::ContainsSubstring;
     auto const rejects = [&](std::string const& content, std::string const& what) {
-        CHECK_THROWS_WITH(SHiP::readFieldMapPlacements(fd.write(content)), ContainsSubstring(what));
+        auto const p = SHiP::readPlacements(fd.write(content));
+        REQUIRE_FALSE(p);
+        CHECK_THAT(p.error(), ContainsSubstring(what));
     };
 
     rejects("{ not json", "not valid JSON");
@@ -187,6 +250,29 @@ TEST_CASE("Placements.RejectsMalformedManifests", "[placements]") {
                 "magnets": [{"name": "M", "volume_pattern": "/V", "map": "dipole_quadrant"}]})",
             "maps.dipole_quadrant: 'file'");
 
-    CHECK_THROWS_AS(SHiP::readFieldMapPlacements((fd.dir / "missing.json").string()),
-                    std::runtime_error);
+    auto const missing = SHiP::readPlacements(fd.dir / "missing.json");
+    REQUIRE_FALSE(missing);
+    CHECK_THAT(missing.error(), ContainsSubstring("missing.json"));
 }
+
+// The pre-0.7 entry points still work until they are removed.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+TEST_CASE("Placements.DeprecatedEntryPointsResolveUnderShipfieldRoot", "[placements]") {
+    FieldDir const fd("deprecated");
+    (void)fd.write(kManifest);
+    ProcessStateGuard const guard(fd.root, fd.root);
+
+    auto const p = SHiP::readFieldMapPlacements("placements.json");
+    REQUIRE(p.magnets.size() == 2u);
+    CHECK(SHiP::resolveFieldMapPath("reference.root") ==
+          std::filesystem::canonical(fd.dir / "reference.root").string());
+
+    SHiP::FieldMapSource const src{p.magnets};
+    CHECK(src.regions().size() == 2u);
+    CHECK(SHiP::loadFieldMap("reference.root", "uniform") != nullptr);
+
+    CHECK_THROWS_AS(SHiP::readFieldMapPlacements("no_such_manifest.json"), std::runtime_error);
+    CHECK_THROWS_AS(SHiP::resolveFieldMapPath("no_such_map.root"), std::runtime_error);
+}
+#pragma GCC diagnostic pop
