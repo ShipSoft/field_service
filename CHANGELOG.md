@@ -2,6 +2,38 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.1] - 2026-12-21
+
+### Features
+
+- Add checkFieldMap returning std::expected
+- Locate and load field maps without hidden state
+
+### Bug fixes
+
+- *(g4)* Reject a null evaluator in G4MagFieldAdapter
+- *(pixi)* Diff clang-tidy-diff against the merge base
+- *(cmake)* Leave the consumer's CMAKE_PREFIX_PATH alone
+- *(cmake)* Let nested dependency lookups see the mp-units prefix
+
+### Documentation
+
+- Link documentation site from README
+- Add a Codecov badge to the README
+
+### Miscellaneous
+
+- Update pixi lock file
+- Update pixi lock file
+- Measure test coverage and upload it to Codecov
+- Pick the coverage build directory from the pixi environment
+- Move pixi lock updates to Renovate
+
+### Build
+
+- Require LLVM 20 for the clang-tidy-diff task
+- Lock ROOT 6.42
+- Drop the explicit expat dependency
 ## [0.6.0] - 2026-11-24
 
 ### Refactor
