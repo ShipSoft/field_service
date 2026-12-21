@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.28)
 
 project(
     SHiPFieldService
-    VERSION 0.6.0
+    VERSION 0.6.1
     DESCRIPTION
         "SHiP magnetic field service (framework-agnostic, covfie-backed)"
     LANGUAGES CXX
