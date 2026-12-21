@@ -16,7 +16,6 @@
 #include <fstream>
 #include <optional>
 #include <random>
-#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -290,34 +289,3 @@ TEST_CASE("Placements.RejectsMalformedManifests", "[placements]") {
     REQUIRE_FALSE(missing);
     CHECK_THAT(missing.error(), ContainsSubstring("missing.json"));
 }
-
-// The pre-0.7 entry points still work until they are removed.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-TEST_CASE("Placements.DeprecatedEntryPointsResolveUnderShipfieldRoot", "[placements]") {
-    FieldDir const fd("deprecated");
-    (void)fd.write(kManifest);
-    ProcessStateGuard const guard(fd.root, fd.root);
-
-    auto const p = SHiP::readFieldMapPlacements("placements.json");
-    REQUIRE(p.magnets.size() == 2u);
-    CHECK(SHiP::resolveFieldMapPath("reference.root") ==
-          std::filesystem::canonical(fd.dir / "reference.root").string());
-
-    SHiP::FieldMapSource const src{p.magnets};
-    REQUIRE(src.regions().size() == 2u);
-    CHECK(SHiP::loadFieldMap("reference.root", "uniform") != nullptr);
-
-    // Sources share evaluators while one is alive. The second magnet is not
-    // translated, so its region holds the cached evaluator itself.
-    SHiP::FieldMapSource const again{p.magnets};
-    CHECK(again.regions()[1].field == src.regions()[1].field);
-
-    // An absolute path that does not exist is looked up by its filename.
-    CHECK(SHiP::resolveFieldMapPath("/no/such/dir/reference.root") ==
-          std::filesystem::canonical(fd.dir / "reference.root").string());
-
-    CHECK_THROWS_AS(SHiP::readFieldMapPlacements("no_such_manifest.json"), std::runtime_error);
-    CHECK_THROWS_AS(SHiP::resolveFieldMapPath("no_such_map.root"), std::runtime_error);
-}
-#pragma GCC diagnostic pop

@@ -21,7 +21,6 @@
 #include <format>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <ranges>
 #include <set>
 #include <span>
@@ -246,29 +245,6 @@ void writeFieldMaps(std::string const& path, std::span<FieldMap const> maps,
     }
 }
 
-std::shared_ptr<IFieldEvaluator> loadFieldMap(std::string const& file, std::string const& map) {
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-    auto const resolved = resolveFieldMapPath(file);
-#pragma GCC diagnostic pop
-
-    // Magnets may share a map; hand out one evaluator per (file, map) so the
-    // (potentially large) grid is held in memory only once.
-    static std::mutex cache_mutex;
-    static std::map<std::pair<std::string, std::string>, std::weak_ptr<IFieldEvaluator>> cache;
-    std::scoped_lock const lock{cache_mutex};
-    auto const key = std::pair{resolved, map};
-    if (auto const it = cache.find(key); it != cache.end()) {
-        if (auto cached = it->second.lock()) {
-            return cached;
-        }
-    }
-
-    auto eval = makeFieldEvaluator(readFieldMap(resolved, map));
-    cache[key] = eval;
-    return eval;
-}
-
 std::expected<std::vector<FieldRegion>, std::string> loadFieldRegions(
     std::span<FieldMapMagnet const> magnets, std::span<std::filesystem::path const> directories) {
     // One evaluator per (file, map) of this call, shared by the magnets that
@@ -298,19 +274,5 @@ std::expected<std::vector<FieldRegion>, std::string> loadFieldRegions(
     }
     return regions;
 }
-
-// The deprecated constructor is built on the deprecated loader until both go.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-FieldMapSource::FieldMapSource(std::vector<MagnetConfig> magnets)
-    : regions_{magnets | std::views::as_rvalue | std::views::transform([](MagnetConfig m) {
-                   return FieldRegion{
-                       .name = std::move(m.name),
-                       .volume_pattern = std::move(m.volume_pattern),
-                       .field = translated(loadFieldMap(m.file, m.map), m.translation),
-                   };
-               }) |
-               std::ranges::to<std::vector>()} {}
-#pragma GCC diagnostic pop
 
 }  // namespace SHiP

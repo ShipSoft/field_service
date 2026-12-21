@@ -91,22 +91,6 @@ std::vector<std::filesystem::path> fieldMapDirectoriesFromEnvironment() {
     return {};
 }
 
-// Unlike findFieldMapFile, this also looks up the filename of an absolute path.
-std::string resolveFieldMapPath(std::string const& path) {
-    if (std::filesystem::exists(path)) {
-        return std::filesystem::canonical(path).string();
-    }
-    auto const bare = std::filesystem::path(path).filename();
-    for (auto const& directory : fieldMapDirectoriesFromEnvironment()) {
-        auto const resolved = directory / bare;
-        if (std::filesystem::exists(resolved)) {
-            return std::filesystem::canonical(resolved).string();
-        }
-    }
-    throw std::runtime_error("Cannot locate field map '" + path +
-                             "'; set SHIPFIELD_ROOT or provide an absolute path");
-}
-
 std::size_t FieldMapGrid::size() const {
     return static_cast<std::size_t>(n[0]) * n[1] * n[2];
 }
