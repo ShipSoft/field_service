@@ -164,10 +164,4 @@ struct FieldBox {
 /// it once where a job is configured and pass the result on.
 [[nodiscard]] std::vector<std::filesystem::path> fieldMapDirectoriesFromEnvironment();
 
-/// Canonical path of a map file. A path that does not exist as given is
-/// looked up by its bare filename in `$SHIPFIELD_ROOT/share/field/`; throws
-/// `std::runtime_error` if neither exists.
-[[deprecated("use findFieldMapFile with explicit directories")]] [[nodiscard]] std::string
-resolveFieldMapPath(std::string const& path);
-
 }  // namespace SHiP
