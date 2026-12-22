@@ -209,17 +209,75 @@ TEST_CASE("Placements.APathThatCannotBeExaminedIsAnError", "[placements]") {
     CHECK_THAT(in_directory.error(), ContainsSubstring("cannot examine"));
 }
 
+namespace {
+
+/// Sets or unsets an environment variable; restores it on scope exit.
+class EnvironmentGuard {
+   public:
+    EnvironmentGuard(char const* name, char const* value) : name_(name) {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): the test is single-threaded
+        if (auto const* old = std::getenv(name)) {
+            old_ = old;
+        }
+        set(value);
+    }
+    EnvironmentGuard(EnvironmentGuard const&) = delete;
+    EnvironmentGuard& operator=(EnvironmentGuard const&) = delete;
+    EnvironmentGuard(EnvironmentGuard&&) = delete;
+    EnvironmentGuard& operator=(EnvironmentGuard&&) = delete;
+    ~EnvironmentGuard() { set(old_ ? old_->c_str() : nullptr); }
+
+   private:
+    void set(char const* value) const {
+        // NOLINTBEGIN(concurrency-mt-unsafe): the test is single-threaded
+        if (value != nullptr) {
+            ::setenv(name_, value, 1);
+        } else {
+            ::unsetenv(name_);
+        }
+        // NOLINTEND(concurrency-mt-unsafe)
+    }
+    char const* name_;
+    std::optional<std::string> old_;
+};
+
+}  // namespace
+
 TEST_CASE("Placements.EnvironmentGivesTheInstalledMapDirectory", "[placements]") {
     FieldDir const fd("env");
+    FieldDir const conda("conda");
     // Run from elsewhere, so the directory can only come from the env var.
     ProcessStateGuard const guard(fd.root, fd.root);
-    auto const directories = SHiP::fieldMapDirectoriesFromEnvironment();
-    REQUIRE(directories.size() == 1u);
-    CHECK(directories[0] == fd.dir);
 
-    // NOLINTNEXTLINE(concurrency-mt-unsafe): the test is single-threaded
-    ::unsetenv("SHIPFIELD_ROOT");
-    CHECK(SHiP::fieldMapDirectoriesFromEnvironment().empty());
+    SECTION("SHIPFIELD_ROOT alone") {
+        EnvironmentGuard const prefix("CONDA_PREFIX", nullptr);
+        auto const directories = SHiP::fieldMapDirectoriesFromEnvironment();
+        REQUIRE(directories.size() == 1u);
+        CHECK(directories[0] == fd.dir);
+    }
+    SECTION("CONDA_PREFIX alone, as in an installed environment") {
+        EnvironmentGuard const root("SHIPFIELD_ROOT", nullptr);
+        EnvironmentGuard const prefix("CONDA_PREFIX", conda.root.c_str());
+        auto const directories = SHiP::fieldMapDirectoriesFromEnvironment();
+        REQUIRE(directories.size() == 1u);
+        CHECK(directories[0] == conda.dir);
+    }
+    SECTION("SHIPFIELD_ROOT comes first") {
+        EnvironmentGuard const prefix("CONDA_PREFIX", conda.root.c_str());
+        auto const directories = SHiP::fieldMapDirectoriesFromEnvironment();
+        REQUIRE(directories.size() == 2u);
+        CHECK(directories[0] == fd.dir);
+        CHECK(directories[1] == conda.dir);
+    }
+    SECTION("the same prefix is listed once") {
+        EnvironmentGuard const prefix("CONDA_PREFIX", fd.root.c_str());
+        CHECK(SHiP::fieldMapDirectoriesFromEnvironment().size() == 1u);
+    }
+    SECTION("unset or empty variables are skipped") {
+        EnvironmentGuard const root("SHIPFIELD_ROOT", "");
+        EnvironmentGuard const prefix("CONDA_PREFIX", nullptr);
+        CHECK(SHiP::fieldMapDirectoriesFromEnvironment().empty());
+    }
 }
 
 TEST_CASE("Placements.FeedFieldMapSource", "[placements]") {
