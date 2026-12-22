@@ -42,8 +42,8 @@
 
 namespace {
 
-void usage(const char* prog) {
-    std::print(stderr,
+void usage(const char* prog, std::FILE* stream = stderr) {
+    std::print(stream,
                "Usage: {} [options] <input.root> <output.root>\n"
                "Options:\n"
                "  --name NAME          map name (default: input file stem)\n"
@@ -52,7 +52,8 @@ void usage(const char* prog) {
                "  --source TEXT        provenance source (default: absolute input path),\n"
                "                       e.g. a URL when the input is a downloaded copy\n"
                "  --comment TEXT       free-text provenance comment\n"
-               "  --truncate-bits N    store values with N bits (10-31) instead of 32\n",
+               "  --truncate-bits N    store values with N bits (10-31) instead of 32\n"
+               "  -h, --help           show this help and exit\n",
                prog);
 }
 
@@ -69,6 +70,10 @@ int main(int argc, char** argv) {
     try {
         for (int i = 1; i < argc; ++i) {
             std::string_view const arg = argv[i];
+            if (arg == "--help" || arg == "-h") {
+                usage(argv[0], stdout);
+                return 0;
+            }
             auto const value = [&] -> std::string {
                 if (i + 1 >= argc) {
                     throw std::invalid_argument(std::string(arg) + " needs a value");

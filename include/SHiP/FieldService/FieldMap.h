@@ -157,8 +157,10 @@ struct FieldBox {
 [[nodiscard]] std::expected<std::filesystem::path, std::string> findFieldMapFile(
     std::filesystem::path const& path, std::span<std::filesystem::path const> directories);
 
-/// The directory installed field maps are looked up in by default:
-/// `$SHIPFIELD_ROOT/share/field`, or nothing if `SHIPFIELD_ROOT` is not set.
+/// The directories installed field maps are looked up in by default, in this
+/// order: `$SHIPFIELD_ROOT/share/field` and `$CONDA_PREFIX/share/field`, the
+/// directory the ship-field-maps package installs into. A variable that is
+/// unset or empty is skipped, and a directory is listed only once.
 ///
 /// This is the only function of the library that reads the environment. Call
 /// it once where a job is configured and pass the result on.
