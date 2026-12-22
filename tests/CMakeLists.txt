@@ -75,3 +75,11 @@ if(BUILD_MAPIO)
     )
     catch_discover_tests(test_compat_v1_0)
 endif()
+
+if(TARGET fairship_to_fieldmap)
+    add_test(NAME fairship_to_fieldmap_help COMMAND fairship_to_fieldmap --help)
+    set_tests_properties(
+        fairship_to_fieldmap_help
+        PROPERTIES PASS_REGULAR_EXPRESSION "^Usage: "
+    )
+endif()

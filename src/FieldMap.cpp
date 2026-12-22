@@ -4,12 +4,14 @@
 
 #include "SHiP/FieldService/FieldMap.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <mp-units/math.h>
@@ -82,13 +84,24 @@ std::expected<std::filesystem::path, std::string> findFieldMapFile(
 }
 
 std::vector<std::filesystem::path> fieldMapDirectoriesFromEnvironment() {
-    // amaru-boundary: installed maps are found through the activation
-    // script's SHIPFIELD_ROOT. Nothing else in the library reads it.
-    // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, where a job is configured
-    if (auto const* root = std::getenv("SHIPFIELD_ROOT")) {
-        return {std::filesystem::path(root) / "share" / "field"};
+    // amaru-boundary: installed maps are found through SHIPFIELD_ROOT, which
+    // the development activation script sets, or else through the conda
+    // environment the packages are installed in. Nothing else in the library
+    // reads the environment. An empty value counts as unset: it would make
+    // the lookup relative to the working directory.
+    std::vector<std::filesystem::path> directories;
+    for (auto const* variable : {"SHIPFIELD_ROOT", "CONDA_PREFIX"}) {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, where a job is configured
+        auto const* root = std::getenv(variable);
+        if (root == nullptr || *root == '\0') {
+            continue;
+        }
+        auto directory = std::filesystem::path(root) / "share" / "field";
+        if (std::ranges::find(directories, directory) == directories.end()) {
+            directories.push_back(std::move(directory));
+        }
     }
-    return {};
+    return directories;
 }
 
 // Unlike findFieldMapFile, this also looks up the filename of an absolute path.
@@ -104,7 +117,8 @@ std::string resolveFieldMapPath(std::string const& path) {
         }
     }
     throw std::runtime_error("Cannot locate field map '" + path +
-                             "'; set SHIPFIELD_ROOT or provide an absolute path");
+                             "'; set SHIPFIELD_ROOT, install the maps in the active conda "
+                             "environment or provide an absolute path");
 }
 
 std::size_t FieldMapGrid::size() const {
