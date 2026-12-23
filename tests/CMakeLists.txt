@@ -77,9 +77,10 @@ if(BUILD_MAPIO)
 endif()
 
 if(TARGET fairship_to_fieldmap)
-    add_test(NAME fairship_to_fieldmap_help COMMAND fairship_to_fieldmap --help)
-    set_tests_properties(
-        fairship_to_fieldmap_help
-        PROPERTIES PASS_REGULAR_EXPRESSION "^Usage: "
+    add_test(
+        NAME fairship_to_fieldmap_help
+        COMMAND
+            ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:fairship_to_fieldmap> -P
+            ${CMAKE_CURRENT_SOURCE_DIR}/check_help.cmake
     )
 endif()
