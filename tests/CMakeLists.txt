@@ -75,3 +75,12 @@ if(BUILD_MAPIO)
     )
     catch_discover_tests(test_compat_v1_0)
 endif()
+
+if(TARGET fairship_to_fieldmap)
+    add_test(
+        NAME fairship_to_fieldmap_help
+        COMMAND
+            ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:fairship_to_fieldmap> -P
+            ${CMAKE_CURRENT_SOURCE_DIR}/check_help.cmake
+    )
+endif()

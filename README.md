@@ -87,9 +87,11 @@ The library looks for a map file where it is told to. `findFieldMapFile`
 returns a path that exists as it is, and otherwise looks up the bare filename
 of a relative path in the directories it is given. An absolute path is never
 looked up elsewhere. `fieldMapDirectoriesFromEnvironment` returns
-the directory installed maps live in, `$SHIPFIELD_ROOT/share/field`, and is
-the only function that reads the environment. The pixi activation script sets
-`SHIPFIELD_ROOT` to the pixi environment prefix by default.
+the directories installed maps live in, `$SHIPFIELD_ROOT/share/field` and then
+`$CONDA_PREFIX/share/field`, and is the only function that reads the
+environment. In a conda or pixi environment with `ship-field-maps` installed,
+the maps are found without setting anything. The development activation
+script sets `SHIPFIELD_ROOT` to the pixi environment prefix by default.
 
 The SHiP muon shield and spectrometer maps, converted from FairShip, come in
 the `ship-field-maps` package from
