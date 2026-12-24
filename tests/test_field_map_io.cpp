@@ -215,17 +215,6 @@ TEST_CASE("FieldMapIO.RegionsShareMapsAndTranslate", "[field_map_io]") {
     CHECK(source.regions().size() == 3u);
 }
 
-TEST_CASE("FieldMapIO.SourceFromAnEmptyListHasNoRegions", "[field_map_io]") {
-    // Both forms compiled before the constructor taking regions was added.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-    SHiP::FieldMapSource const parenthesised({});
-    SHiP::FieldMapSource const braced{{}};
-#pragma GCC diagnostic pop
-    CHECK(parenthesised.regions().empty());
-    CHECK(braced.regions().empty());
-}
-
 TEST_CASE("FieldMapIO.RegionsFindBareFilesInGivenDirectories", "[field_map_io]") {
     TempFile const tmp("bare");
     SHiP::writeFieldMaps(tmp.path.string(), SHiP::test::referenceMaps());

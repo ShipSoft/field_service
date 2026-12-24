@@ -94,14 +94,13 @@ Vec3<Length> readTranslation(json const& t, std::string const& path, std::string
 }
 
 /// One `magnets` entry; its map file is taken from `dir`.
-FieldMapSource::MagnetConfig readMagnet(json const& m, json const& maps,
-                                        std::filesystem::path const& dir, std::string const& path,
-                                        std::string const& where) {
+FieldMapMagnet readMagnet(json const& m, json const& maps, std::filesystem::path const& dir,
+                          std::string const& path, std::string const& where) {
     if (!m.is_object()) {
         fail(path, where + " must be an object");
     }
 
-    FieldMapSource::MagnetConfig magnet;
+    FieldMapMagnet magnet;
     magnet.name = requireString(m, "name", path, where);
     magnet.volume_pattern = requireString(m, "volume_pattern", path, where);
     magnet.map = requireString(m, "map", path, where);
@@ -162,13 +161,6 @@ std::expected<FieldMapPlacements, std::string> readPlacements(
     } catch (std::runtime_error const& e) {
         return std::unexpected{std::string{e.what()}};
     }
-}
-
-FieldMapPlacements readFieldMapPlacements(std::string const& path) {
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-    return parsePlacements(resolveFieldMapPath(path));
-#pragma GCC diagnostic pop
 }
 
 }  // namespace SHiP
