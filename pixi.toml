@@ -139,7 +139,7 @@ build-local-channel = "rattler-build build --recipe recipe/recipe.yaml --output-
 # from this environment so versions are tracked in pixi.lock and run identically
 # everywhere (including NixOS). See .pre-commit-config.yaml.
 [feature.lint.dependencies]
-prek = "*"
+prek = ">=0.6.1"
 python = ">=3.11"
 clang-format = "23.*"
 codespell = "*"
@@ -157,12 +157,18 @@ lint = "prek run --all-files"
 # Install the git hooks and route them through `pixi run` so the conda-provided
 # hook tools are on PATH at commit time (required on NixOS, where the tools are
 # not runnable without pixi activation).
+# --git-dir makes prek write hook files. Otherwise it registers the hooks in the
+# git config if the git in this environment is 2.54 or later, and an older git
+# outside it ignores them. It also bypasses core.hooksPath, so stop if that points
+# elsewhere, and first remove hooks registered in the git config, which prek
+# refuses to install over.
 install-hooks = '''
-prek install --hook-type pre-commit --hook-type commit-msg
-hooks=$(git rev-parse --git-path hooks)
-for h in pre-commit commit-msg; do
-  sed -i 's#"$PREK" hook-impl#pixi run -e lint prek hook-impl#' "$hooks/$h"
-done
+test "$(git rev-parse --path-format=absolute --git-path hooks)" = "$(git rev-parse --path-format=absolute --git-common-dir)/hooks" ||
+  (echo "core.hooksPath points outside this repository's hooks directory; unset it first" >&2 && exit 1) &&
+prek uninstall --scope repo --hook-type pre-commit --hook-type commit-msg &&
+prek install --hook-type pre-commit --hook-type commit-msg \
+  --hook-command 'pixi run -e lint prek' \
+  --git-dir "$(git rev-parse --git-common-dir)"
 '''
 
 # Test coverage: an instrumented Debug build in build-coverage/, the tests run
