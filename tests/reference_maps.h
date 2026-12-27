@@ -42,11 +42,17 @@ void sampleNodes(FieldMap& m, Field const& field) {
     auto const node_mm = [&m](std::size_t axis, std::size_t n) {
         return m.grid.node(axis, n).numerical_value_in(units::mm);
     };
-    for (auto const [i, j, k] : std::views::cartesian_product(nodes(0), nodes(1), nodes(2))) {
-        auto const B = field(node_mm(0, i), node_mm(1, j), node_mm(2, k));
-        bx[i, j, k] = static_cast<float>(B[0]);
-        by[i, j, k] = static_cast<float>(B[1]);
-        bz[i, j, k] = static_cast<float>(B[2]);
+    // Nested loops rather than views::cartesian_product, which libc++ (macOS)
+    // doesn't have yet.
+    for (auto const i : nodes(0)) {
+        for (auto const j : nodes(1)) {
+            for (auto const k : nodes(2)) {
+                auto const B = field(node_mm(0, i), node_mm(1, j), node_mm(2, k));
+                bx[i, j, k] = static_cast<float>(B[0]);
+                by[i, j, k] = static_cast<float>(B[1]);
+                bz[i, j, k] = static_cast<float>(B[2]);
+            }
+        }
     }
 }
 
