@@ -5,6 +5,8 @@
 
 #include "SHiP/FieldService/IFieldSource.h"
 
+#include <type_traits>
+
 #include <Acts/Definitions/Algebra.hpp>
 #include <Acts/Definitions/Units.hpp>
 #include <Acts/MagneticField/MagneticFieldContext.hpp>
@@ -15,12 +17,14 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <concepts>
 #include <exception>
 #include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+#include <version>
 
 namespace SHiP {
 
@@ -36,7 +40,31 @@ namespace SHiP {
 class ActsFieldAdapter final : public Acts::MagneticFieldProvider {
    public:
     /// May own state that cannot be copied; it is called at most once.
+#if defined(__cpp_lib_move_only_function)
     using ErrorHandler = std::move_only_function<void(std::string_view) const>;
+#else
+    /// libc++ (macOS) has no std::move_only_function yet. This stands in for
+    /// it: the handler lives behind a shared_ptr, so std::function can copy
+    /// the wrapper even when the handler itself is move-only.
+    class ErrorHandler {
+       public:
+        ErrorHandler() = default;
+
+        template <typename F>
+            requires(!std::same_as<std::remove_cvref_t<F>, ErrorHandler> &&
+                     std::invocable<std::remove_cvref_t<F> const&, std::string_view>)
+        // NOLINTNEXTLINE(google-explicit-constructor): converts like move_only_function
+        ErrorHandler(F&& handler)
+            : fn_{[h = std::make_shared<std::remove_cvref_t<F> const>(std::forward<F>(handler))](
+                      std::string_view what) { (*h)(what); }} {}
+
+        explicit operator bool() const noexcept { return static_cast<bool>(fn_); }
+        void operator()(std::string_view what) const { fn_(what); }
+
+       private:
+        std::function<void(std::string_view)> fn_;
+    };
+#endif
 
     explicit ActsFieldAdapter(std::shared_ptr<IFieldEvaluator> eval, ErrorHandler on_error = {})
         : eval_{std::move(eval)}, on_error_{std::move(on_error)} {
