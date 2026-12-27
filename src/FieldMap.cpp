@@ -181,7 +181,7 @@ std::expected<void, std::string> checkParity(FieldMap const& map) {
 }
 
 std::expected<void, std::string> checkFinite(char component, std::vector<float> const& values) {
-    for (auto const [i, v] : std::views::enumerate(values)) {
+    for (auto const [i, v] : std::views::zip(std::views::iota(0uz), values)) {
         if (!std::isfinite(v)) {
             return std::unexpected{std::format("B{}[{}] is not finite", component, i)};
         }

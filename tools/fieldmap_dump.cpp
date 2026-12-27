@@ -33,7 +33,7 @@ void usage(const char* prog) {
 
 void print(SHiP::FieldMap const& m) {
     std::println("map '{}'", m.name);
-    for (auto const [a, axis] : std::views::enumerate(std::string_view{"xyz"})) {
+    for (auto const [a, axis] : std::views::zip(std::views::iota(0uz), std::string_view{"xyz"})) {
         std::print("  {}: [{}, {}], {} nodes", axis, m.grid.min.at(a), m.grid.max.at(a),
                    m.grid.n.at(a));
         if (m.symmetry.mirror.at(a)) {
