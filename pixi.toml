@@ -6,7 +6,14 @@
 name = "field_service"
 description = "SHiP magnetic field service (framework-agnostic, covfie-backed)"
 channels = ["https://prefix.dev/ship-experiment/stable", "conda-forge"]
-platforms = ["linux-64", "linux-aarch64"]
+platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
+
+# macOS only. The SHiP packages (mp-units and up) are built for macOS 13.3,
+# the first release whose libc++ has std::to_chars for floating-point values,
+# which std::format needs.
+[system-requirements]
+macos = "13.3"
+
 [dependencies]
 # Quantity types in the public API (find_package mp-units CONFIG REQUIRED).
 mp-units = "*"
@@ -19,8 +26,10 @@ shipdatamodel = ">=0.6.0"
 # includes it. GCC 15's libstdc++ has no <mdspan>.
 mdspan = ">=0.6"
 
-# Required by the default BUILD_G4_ADAPTER=ON path.
-geant4 = ">=11.3"
+# Required by the default BUILD_G4_ADAPTER=ON path. The floor is the release
+# the rest of the stack uses: without it the solver has no reason to prefer the
+# newest Geant4, and osx-arm64 resolved 11.3.2 while Linux had 11.5.0.
+geant4 = ">=11.5"
 
 # Required by the default BUILD_ACTS_ADAPTER=ON path. ActsConfig.cmake does
 # find_dependency(Boost) and find_dependency(Eigen3), but acts-core only
@@ -38,7 +47,6 @@ nlohmann_json = ">=3.10"
 # Build toolchain.
 cmake = ">=3.28"
 ninja = "*"
-cxx-compiler = "*"
 
 # covfie is fetched at configure time via FetchContent.
 git = "*"
@@ -63,6 +71,17 @@ catch2 = "3.*"
 # for a split when relocking.
 clang = ">=20"
 clang-tools = ">=20"
+
+# The compiler. On macOS, conda-forge's root_base needs the libc++ 20 headers
+# its cling was built with (libcxx-devel 20.*), and no cxx-compiler build
+# pairs with clang 20: 1.11 brings clang 19, 2.0 clang 21. So macOS takes
+# clang 20's compiler packages directly. Move it when root_base does.
+[target.linux.dependencies]
+cxx-compiler = "*"
+
+[target.osx-arm64.dependencies]
+clang_osx-arm64 = "20.*"
+clangxx_osx-arm64 = "20.*"
 
 [activation]
 scripts = ["activate.sh"]
@@ -139,6 +158,8 @@ build-local-channel = "rattler-build build --recipe recipe/recipe.yaml --output-
 # from this environment so versions are tracked in pixi.lock and run identically
 # everywhere (including NixOS). See .pre-commit-config.yaml.
 [feature.lint.dependencies]
+# install-hooks runs git, and the lint environment has no default feature.
+git = "*"
 prek = ">=0.6.1"
 python = ">=3.11"
 clang-format = "23.*"
@@ -225,5 +246,8 @@ mkdir -p coverage/html \
 [environments]
 default = { solve-group = "default" }
 coverage = { features = ["coverage"], solve-group = "default" }
-lint = { features = ["lint"], solve-group = "lint" }
+# Without the default feature: the hooks only use the lint tools, and on
+# macOS the default feature's clang 20 would hold clang-tools, and with it
+# clang-format, at 20 instead of the 23 the hooks need.
+lint = { features = ["lint"], no-default-feature = true, solve-group = "lint" }
 package = { features = ["package"], solve-group = "package" }

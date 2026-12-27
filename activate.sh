@@ -18,4 +18,9 @@ else
 fi
 
 # Allow running the freshly-built shared library before `pixi run install`.
-export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/$FIELD_SERVICE_BUILD_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# macOS's loader reads DYLD_LIBRARY_PATH instead.
+if [ "$(uname)" = Darwin ]; then
+    export DYLD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/$FIELD_SERVICE_BUILD_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+else
+    export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/$FIELD_SERVICE_BUILD_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
