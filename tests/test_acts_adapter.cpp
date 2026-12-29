@@ -14,10 +14,12 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -113,4 +115,48 @@ TEST_CASE("ActsAdapter.FailsNonFiniteLookups", "[acts_adapter]") {
 
 TEST_CASE("ActsAdapter.RejectsNullEvaluator", "[acts_adapter]") {
     CHECK_THROWS_AS(SHiP::ActsFieldAdapter{nullptr}, std::invalid_argument);
+}
+
+namespace {
+
+// What report() last got: a plain function can only hand it on this way.
+std::string& reported() {
+    static std::string last;
+    return last;
+}
+void report(std::string_view what) {
+    reported() = what;
+}
+
+}  // namespace
+
+// detail::SharedErrorHandler is ErrorHandler only on libc++, so test it
+// directly as well: it must behave like std::move_only_function.
+TEST_CASE("SharedErrorHandler.TakesFunctions", "[acts_adapter]") {
+    reported().clear();
+    SHiP::detail::SharedErrorHandler const handler{report};
+    REQUIRE(handler);
+    handler("seen");
+    CHECK(reported() == "seen");
+}
+
+TEST_CASE("SharedErrorHandler.NullHandlersAreEmpty", "[acts_adapter]") {
+    void (*none)(std::string_view) = nullptr;
+    CHECK_FALSE(SHiP::detail::SharedErrorHandler{none});
+    CHECK_FALSE(SHiP::detail::SharedErrorHandler{std::function<void(std::string_view)>{}});
+    CHECK_FALSE(SHiP::detail::SharedErrorHandler{});
+}
+
+TEST_CASE("SharedErrorHandler.CallsMoveOnlyHandlers", "[acts_adapter]") {
+    auto const calls = std::make_shared<int>(0);
+    SHiP::detail::SharedErrorHandler const handler{
+        [count = calls, owned = std::make_unique<int>(0)](std::string_view /*what*/) { ++*count; }};
+    handler("once");
+    CHECK(*calls == 1);
+}
+
+TEST_CASE("ActsAdapter.NullHandlerOnlyFailsTheLookup", "[acts_adapter]") {
+    void (*none)(std::string_view) = nullptr;
+    SHiP::ActsFieldAdapter const adapter{std::make_shared<ThrowingEvaluator>(), none};
+    CHECK(lookupFails(adapter, Acts::Vector3::Zero()));
 }
