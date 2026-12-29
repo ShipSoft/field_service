@@ -18,6 +18,7 @@
 #include <atomic>
 #include <cmath>
 #include <concepts>
+#include <cstddef>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -37,6 +38,8 @@ namespace detail {
 class SharedErrorHandler {
    public:
     SharedErrorHandler() = default;
+    // NOLINTNEXTLINE(google-explicit-constructor): converts like move_only_function
+    SharedErrorHandler(std::nullptr_t) noexcept {}
 
     // decay_t, like the standard wrappers: a function is stored as a pointer.
     template <typename F>
@@ -54,7 +57,7 @@ class SharedErrorHandler {
             }
         }
         fn_ = [h = std::make_shared<Fn const>(std::forward<F>(handler))](std::string_view what) {
-            (*h)(what);
+            std::invoke(*h, what);
         };
     }
 
