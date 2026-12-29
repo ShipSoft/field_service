@@ -160,3 +160,16 @@ TEST_CASE("ActsAdapter.NullHandlerOnlyFailsTheLookup", "[acts_adapter]") {
     SHiP::ActsFieldAdapter const adapter{std::make_shared<ThrowingEvaluator>(), none};
     CHECK(lookupFails(adapter, Acts::Vector3::Zero()));
 }
+
+TEST_CASE("SharedErrorHandler.NullptrAndNullMemberPointersAreEmpty", "[acts_adapter]") {
+    CHECK_FALSE(SHiP::detail::SharedErrorHandler{nullptr});
+    // Only the type: the address of a standard-library member function is
+    // not guaranteed to be taken.
+    decltype(&std::string_view::size) const none = nullptr;
+    CHECK_FALSE(SHiP::detail::SharedErrorHandler{none});
+}
+
+TEST_CASE("ActsAdapter.NullptrHandlerOnlyFailsTheLookup", "[acts_adapter]") {
+    SHiP::ActsFieldAdapter const adapter{std::make_shared<ThrowingEvaluator>(), nullptr};
+    CHECK(lookupFails(adapter, Acts::Vector3::Zero()));
+}
