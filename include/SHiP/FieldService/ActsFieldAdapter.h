@@ -28,6 +28,45 @@
 
 namespace SHiP {
 
+namespace detail {
+
+/// What ActsFieldAdapter::ErrorHandler is where the standard library has no
+/// std::move_only_function (libc++, macOS): the handler lives behind a
+/// shared_ptr, so std::function can copy the wrapper even when the handler
+/// itself is move-only. Defined everywhere, so that it is tested everywhere.
+class SharedErrorHandler {
+   public:
+    SharedErrorHandler() = default;
+
+    // decay_t, like the standard wrappers: a function is stored as a pointer.
+    template <typename F>
+        requires(!std::same_as<std::remove_cvref_t<F>, SharedErrorHandler> &&
+                 std::invocable<std::decay_t<F> const&, std::string_view>)
+    // NOLINTNEXTLINE(google-explicit-constructor): converts like move_only_function
+    SharedErrorHandler(F&& handler) {
+        using Fn = std::decay_t<F>;
+        // A null pointer or an empty std::function makes an empty handler,
+        // as with std::move_only_function, so it is never called.
+        if constexpr (std::is_pointer_v<Fn> || std::is_member_pointer_v<Fn> ||
+                      std::same_as<Fn, std::function<void(std::string_view)>>) {
+            if (!handler) {
+                return;
+            }
+        }
+        fn_ = [h = std::make_shared<Fn const>(std::forward<F>(handler))](std::string_view what) {
+            (*h)(what);
+        };
+    }
+
+    explicit operator bool() const noexcept { return static_cast<bool>(fn_); }
+    void operator()(std::string_view what) const { fn_(what); }
+
+   private:
+    std::function<void(std::string_view)> fn_;
+};
+
+}  // namespace detail
+
 /// `Acts::MagneticFieldProvider` wrapping an `IFieldEvaluator`, the ACTS
 /// counterpart of `G4MagFieldAdapter`. Positions go to the evaluator as they
 /// come, so pass one in the global frame: wrap map evaluators in `translated`,
@@ -43,27 +82,8 @@ class ActsFieldAdapter final : public Acts::MagneticFieldProvider {
 #if defined(__cpp_lib_move_only_function)
     using ErrorHandler = std::move_only_function<void(std::string_view) const>;
 #else
-    /// libc++ (macOS) has no std::move_only_function yet. This stands in for
-    /// it: the handler lives behind a shared_ptr, so std::function can copy
-    /// the wrapper even when the handler itself is move-only.
-    class ErrorHandler {
-       public:
-        ErrorHandler() = default;
-
-        template <typename F>
-            requires(!std::same_as<std::remove_cvref_t<F>, ErrorHandler> &&
-                     std::invocable<std::remove_cvref_t<F> const&, std::string_view>)
-        // NOLINTNEXTLINE(google-explicit-constructor): converts like move_only_function
-        ErrorHandler(F&& handler)
-            : fn_{[h = std::make_shared<std::remove_cvref_t<F> const>(std::forward<F>(handler))](
-                      std::string_view what) { (*h)(what); }} {}
-
-        explicit operator bool() const noexcept { return static_cast<bool>(fn_); }
-        void operator()(std::string_view what) const { fn_(what); }
-
-       private:
-        std::function<void(std::string_view)> fn_;
-    };
+    /// libc++ (macOS) has no std::move_only_function yet.
+    using ErrorHandler = detail::SharedErrorHandler;
 #endif
 
     explicit ActsFieldAdapter(std::shared_ptr<IFieldEvaluator> eval, ErrorHandler on_error = {})
