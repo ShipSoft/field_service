@@ -38,14 +38,16 @@ namespace detail {
 class SharedErrorHandler {
    public:
     SharedErrorHandler() = default;
-    // NOLINTNEXTLINE(google-explicit-constructor): converts like move_only_function
+    // Implicit, to convert like std::move_only_function.
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor)
     SharedErrorHandler(std::nullptr_t) noexcept {}
 
     // decay_t, like the standard wrappers: a function is stored as a pointer.
     template <typename F>
         requires(!std::same_as<std::remove_cvref_t<F>, SharedErrorHandler> &&
                  std::invocable<std::decay_t<F> const&, std::string_view>)
-    // NOLINTNEXTLINE(google-explicit-constructor): converts like move_only_function
+    // Implicit, to convert like std::move_only_function.
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor)
     SharedErrorHandler(F&& handler) {
         using Fn = std::decay_t<F>;
         // A null pointer or an empty std::function makes an empty handler,
@@ -56,9 +58,8 @@ class SharedErrorHandler {
                 return;
             }
         }
-        fn_ = [h = std::make_shared<Fn const>(std::forward<F>(handler))](std::string_view what) {
-            std::invoke(*h, what);
-        };
+        auto stored = std::make_shared<Fn const>(std::forward<F>(handler));
+        fn_ = [h = std::move(stored)](std::string_view what) { std::invoke(*h, what); };
     }
 
     explicit operator bool() const noexcept { return static_cast<bool>(fn_); }
@@ -82,7 +83,7 @@ class SharedErrorHandler {
 class ActsFieldAdapter final : public Acts::MagneticFieldProvider {
    public:
     /// May own state that cannot be copied; it is called at most once.
-#if defined(__cpp_lib_move_only_function)
+#ifdef __cpp_lib_move_only_function
     using ErrorHandler = std::move_only_function<void(std::string_view) const>;
 #else
     /// libc++ (macOS) has no std::move_only_function yet.
