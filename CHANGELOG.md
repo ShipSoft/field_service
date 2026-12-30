@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.6.2] - 2026-12-30
+
+### Bug fixes
+
+- Avoid std::views::enumerate, which libc++ doesn't have
+- Build with libc++, which lacks move_only_function and cartesian_product
+- Make the libc++ ErrorHandler take function references and keep null handlers empty
+- Let the libc++ ErrorHandler take nullptr and member pointers
+- Satisfy clang-tidy in the libc++ ErrorHandler
+- Find field maps in conda installs without SHIPFIELD_ROOT
+
+### Testing
+
+- Check the exit status and stdout of fairship_to_fieldmap --help
 ## [0.6.1] - 2026-12-21
 
 ### Features
